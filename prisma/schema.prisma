@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PromoDiscountType {
+  PERCENT
+  FIXED
+}
+
+enum OrderStatus {
+  CONFIRMED
+  QC_INSPECT
+  AIR_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("ADMIN")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Theme {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  bgA       String
+  bgB       String
+  bgDeep    String
+  glow      String
+  ink       String
+  sub       String
+  esp       String
+  gold      String
+  burnt     String
+  tip       String
+  pale      String
+  sh        String
+  disc      String
+  keyInk    String
+  hexS      String
+  dark      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Size {
+  id           String        @id @default(cuid())
+  us           String        @unique
+  eu           String
+  cm           String
+  defaultStock String        @default("IN STOCK")
+  sortOrder    Int           @default(0)
+  inventory    ProductSize[]
+}
+
+model Product {
+  id            String         @id @default(cuid())
+  num           String         @unique
+  model         String
+  themeName     String
+  theme         Theme          @relation(fields: [themeName], references: [name], onUpdate: Cascade)
+  cat           String
+  gender        String
+  price         Int
+  isNew         Boolean        @default(false)
+  w             Int            @default(1024)
+  h             Int            @default(1024)
+  bbox          Json
+  url           String
+  isLocal       Boolean        @default(false)
+  specs         Json
+  callouts      Json
+  pins          Json
+  desc          String
+  rating        String         @default("4.9 ★ · 100 VERIFIED")
+  modelGlb      String?
+  modelRotY     Float?
+  sortOrder     Int            @default(0)
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  sizes         ProductSize[]
+  orderItems    OrderItem[]
+  wishlistItems WishlistItem[]
+}
+
+model ProductSize {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sizeId    String
+  size      Size    @relation(fields: [sizeId], references: [id], onDelete: Cascade)
+  stock     Int     @default(12)
+
+  @@unique([productId, sizeId])
+}
+
+model PromoCode {
+  id            String            @id @default(cuid())
+  code          String            @unique
+  description   String            @default("")
+  discountType  PromoDiscountType @default(PERCENT)
+  discountValue Int
+  minSubtotal   Int               @default(0)
+  active        Boolean           @default(true)
+  usageCount    Int               @default(0)
+  maxUses       Int?
+  expiresAt     DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  customerName    String
+  customerAddress String
+  delivery        String      @default("standard")
+  payRail         String      @default("VISA •••• 4242")
+  promoCode       String?
+  subtotal        Int
+  discount        Int         @default(0)
+  shippingCost    Int         @default(0)
+  total           Int
+  earnedPoints    Int         @default(0)
+  status          OrderStatus @default(CONFIRMED)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  items           OrderItem[]
+}
+
+model OrderItem {
+  id           String  @id @default(cuid())
+  orderId      String
+  order        Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productNum   String
+  productModel String
+  themeName    String
+  sizeUs       String
+  unitPrice    Int
+  qty          Int
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  sessionId  String
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productNum String
+  createdAt  DateTime @default(now())
+
+  @@unique([sessionId, productId])
+  @@index([sessionId])
+}
+
+model StoreSetting {
+  id         String   @id @default("default")
+  heroLayout String   @default("editorial")
+  updatedAt  DateTime @updatedAt
+}
