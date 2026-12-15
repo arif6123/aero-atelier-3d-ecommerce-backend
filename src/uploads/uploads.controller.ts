@@ -17,6 +17,10 @@ import * as path from 'path';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Tripo3dService } from './tripo3d.service';
 
+const UPLOADS_ROOT = process.env.VERCEL
+  ? path.join('/tmp', 'uploads')
+  : path.resolve(process.cwd(), 'uploads');
+
 function makeFilename(originalName: string) {
   const ext = path.extname(originalName).toLowerCase();
   const base = path
@@ -46,7 +50,7 @@ export class UploadsController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: path.resolve(process.cwd(), 'uploads', 'images'),
+        destination: path.join(UPLOADS_ROOT, 'images'),
         filename: (_req, file, cb) => cb(null, makeFilename(file.originalname)),
       }),
       limits: { fileSize: 15 * 1024 * 1024 },
@@ -81,7 +85,7 @@ export class UploadsController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: path.resolve(process.cwd(), 'uploads', 'models'),
+        destination: path.join(UPLOADS_ROOT, 'models'),
         filename: (_req, file, cb) => cb(null, makeFilename(file.originalname)),
       }),
       limits: { fileSize: 80 * 1024 * 1024 },

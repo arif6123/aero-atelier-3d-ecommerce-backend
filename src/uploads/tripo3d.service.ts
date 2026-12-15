@@ -227,105 +227,127 @@ export class Tripo3dService {
     try {
       const { Client } = await import('@gradio/client');
       const hfToken = process.env.HF_TOKEN?.trim();
-      const connectOpts = hfToken ? { hf_token: hfToken as `hf_${string}` } : undefined;
+      const connectOpts = hfToken ? { token: hfToken as `hf_${string}` } : undefined;
 
       const errors: string[] = [];
 
-      // Primary Free Provider: Tencent Hunyuan3D-2 /shape_generation (Fast & reliable on free ZeroGPU, with 1 retry on network blip)
+      // Primary Free Provider: TRELLIS (Full-color PBR textured .glb — matches shoe colors & materials!)
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           update({
             status:
               attempt === 1
-                ? 'Connecting to Hunyuan3D-2 (Free AI)...'
-                : 'Retrying Hunyuan3D-2 connection...',
-            progress: attempt === 1 ? 18 : 28,
-            provider: 'Hunyuan3D-2',
+                ? 'Connecting to TRELLIS (Full-Color 3D AI)...'
+                : 'Retrying TRELLIS connection...',
+            progress: attempt === 1 ? 14 : 22,
+            provider: 'TRELLIS',
           });
-          const client = await Client.connect('tencent/Hunyuan3D-2', connectOpts);
-          update({
-            status: 'Generating 3D mesh via Hunyuan3D-2...',
-            progress: 45,
-            provider: 'Hunyuan3D-2',
-          });
+          const client = await Client.connect('trellis-community/TRELLIS', connectOpts);
+          update({ status: 'Preprocessing shoe image on TRELLIS...', progress: 28, provider: 'TRELLIS' });
+          await client.predict('/start_session', {});
+          const pre = await client.predict('/preprocess_image', { image: imageBlob });
+          const preImg = Array.isArray(pre.data) && pre.data[0] ? pre.data[0] : imageBlob;
 
-          const res = await client.predict('/shape_generation', {
-            caption: null,
-            image: imageBlob,
-            steps: 20,
-            guidance_scale: 5,
-            seed: 1234,
-            octree_resolution: 128,
-            check_box_rembg: true,
-            num_chunks: 8000,
-            randomize_seed: true,
+          update({
+            status: 'Generating full-color PBR 3D mesh via TRELLIS...',
+            progress: 45,
+            provider: 'TRELLIS',
+          });
+          const res = await client.predict('/generate_and_extract_glb', {
+            image: preImg,
+            multiimages: [],
+            seed: Math.floor(Math.random() * 100000),
+            ss_guidance_strength: 7.5,
+            ss_sampling_steps: 12,
+            slat_guidance_strength: 3,
+            slat_sampling_steps: 12,
+            multiimage_algo: 'stochastic',
+            mesh_simplify: 0.95,
+            texture_size: 1024,
           });
 
           const glbUrl = extractGlbUrl(res.data);
           if (glbUrl) {
-            update({ status: 'Downloading .glb to studio...', progress: 92 });
+            update({ status: 'Downloading full-color .glb to studio...', progress: 92 });
             const saved = await this.saveRemoteGlb(glbUrl, name);
-            this.logger.log(`Free Hunyuan3D-2 3D saved -> ${saved.url}`);
+            try {
+              client.close();
+            } catch {
+              // ignore
+            }
+            this.logger.log(`Free TRELLIS full-color 3D saved -> ${saved.url}`);
             update({
               status: 'success',
               progress: 100,
               url: saved.url,
               filename: saved.filename,
-              provider: 'Hunyuan3D-2',
+              provider: 'TRELLIS',
             });
             return;
           }
-          errors.push('Hunyuan3D-2 returned no .glb URL');
+          try {
+            client.close();
+          } catch {
+            // ignore
+          }
+          errors.push('TRELLIS returned no .glb URL');
           break;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          this.logger.warn(`Hunyuan3D-2 attempt ${attempt} failed: ${msg}`);
-          if (attempt === 2) errors.push(`Hunyuan3D-2: ${msg}`);
-          else await new Promise((r) => setTimeout(r, 2000));
+          this.logger.warn(`TRELLIS attempt ${attempt} failed: ${msg}`);
+          if (msg.toLowerCase().includes('quota') || attempt === 2) {
+            errors.push(`TRELLIS: ${msg}`);
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 2000));
         }
       }
 
-      // Fallback Free Provider: TRELLIS (full-color PBR .glb when available)
+      // Fallback Free Provider: Tencent Hunyuan3D-2 /shape_generation (untextured geometry fallback if TRELLIS is out of quota)
       try {
-        update({ status: 'Trying TRELLIS fallback (Free AI)...', progress: 55, provider: 'TRELLIS' });
-        const client = await Client.connect('trellis-community/TRELLIS', connectOpts);
-        await client.predict('/start_session', {});
-        const pre = await client.predict('/preprocess_image', { image: imageBlob });
-        const preImg = Array.isArray(pre.data) && pre.data[0] ? pre.data[0] : imageBlob;
-
-        update({ status: 'Generating textured 3D mesh via TRELLIS...', progress: 70, provider: 'TRELLIS' });
-        const res = await client.predict('/generate_and_extract_glb', {
-          image: preImg,
-          multiimages: [],
-          seed: Math.floor(Math.random() * 100000),
-          ss_guidance_strength: 7.5,
-          ss_sampling_steps: 12,
-          slat_guidance_strength: 3,
-          slat_sampling_steps: 12,
-          multiimage_algo: 'stochastic',
-          mesh_simplify: 0.95,
-          texture_size: 1024,
+        update({
+          status: 'TRELLIS busy — generating shape via Hunyuan3D-2...',
+          progress: 60,
+          provider: 'Hunyuan3D-2',
         });
+        const client = await Client.connect('tencent/Hunyuan3D-2', connectOpts);
+
+        const res = await client.predict('/shape_generation', {
+          caption: null,
+          image: imageBlob,
+          steps: 20,
+          guidance_scale: 5,
+          seed: 1234,
+          octree_resolution: 128,
+          check_box_rembg: true,
+          num_chunks: 8000,
+          randomize_seed: true,
+        });
+        try {
+          client.close();
+        } catch {
+          // ignore
+        }
 
         const glbUrl = extractGlbUrl(res.data);
         if (glbUrl) {
           update({ status: 'Downloading .glb to studio...', progress: 92 });
           const saved = await this.saveRemoteGlb(glbUrl, name);
-          this.logger.log(`Free TRELLIS 3D saved -> ${saved.url}`);
+          this.logger.log(`Free Hunyuan3D-2 fallback 3D saved -> ${saved.url}`);
           update({
             status: 'success',
             progress: 100,
             url: saved.url,
             filename: saved.filename,
-            provider: 'TRELLIS',
+            provider: 'Hunyuan3D-2',
           });
           return;
         }
-        errors.push('TRELLIS returned no .glb URL');
+        errors.push('Hunyuan3D-2 returned no .glb URL');
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`TRELLIS fallback failed: ${msg}`);
-        errors.push(`TRELLIS: ${msg}`);
+        this.logger.error(`Hunyuan3D-2 fallback failed: ${msg}`);
+        errors.push(`Hunyuan3D-2: ${msg}`);
       }
 
       update({
